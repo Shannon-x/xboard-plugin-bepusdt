@@ -240,10 +240,20 @@ class Plugin extends AbstractPlugin implements PaymentInterface
             \Log::info('[BEpusdt] 会话过期通知，已确认', $ctx + ['status' => $status]);
             return ['acknowledge' => true, 'custom_result' => 'success'];
         }
-        if ($status !== 2) {
+        if ($status === 1) {
             // 网关在会话创建后会推 status=1（等待支付，未选链、无金额），我们不确认时它会重试到过期。
             // 不确认是有意的：网关是私有构建，无法确定确认 status=1 后它是否还会推送随后的 status=2。
-            \Log::debug('[BEpusdt] 订单状态非成功', $ctx + ['status' => $status]);
+            // 返回 pending 而不是 false：核心照旧回 422 让网关重投（行为不变），但只记一条 info，
+            // 不再记成「verify failed」—— 那会把每天几百条正常的等待推送伪装成验签失败。
+            // 旧版核心不认 pending 时会走到 handle()，因缺 trade_no 回 400，网关同样重投。
+            return [
+                'pending'  => true,
+                'status'   => $status,
+                'order_id' => $params['order_id'] ?? null,
+            ];
+        }
+        if ($status !== 2) {
+            \Log::warning('[BEpusdt] 未知的订单状态，未确认', $ctx + ['status' => $status]);
             return false;
         }
 
